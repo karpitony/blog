@@ -96,7 +96,7 @@ function transformCoverPath(cover: string, series: string, postTitle: string): s
 
 // --- Public API ---
 
-export async function generatePostList(): Promise<{
+export async function generatePostList({ includeDrafts = false } = {}): Promise<{
   posts: PostData[];
   series: SeriesSummary[];
 }> {
@@ -123,18 +123,12 @@ export async function generatePostList(): Promise<{
     },
   );
 
-  const posts: PostData[] = rawPosts
-    .filter((post): post is PostData => post !== null)
-    .filter(post => {
-      if (process.env.NODE_ENV === 'production') {
-        return !post.meta.draft;
-      } else {
-        if (post.meta.draft && !post.meta.title.startsWith('(초고)')) {
-          post.meta.title = `(초고) ${post.meta.title}`;
-        }
-        return true;
-      }
-    });
+  const posts: PostData[] = rawPosts.filter(post => includeDrafts || !post.meta.draft);
+  for (const { meta } of posts) {
+    if (meta.draft && !meta.title.startsWith('(초고)')) {
+      meta.title = `(초고) ${meta.title}`;
+    }
+  }
   posts.sort((a, b) => new Date(b.meta.date).getTime() - new Date(a.meta.date).getTime());
 
   // 시리즈별로 포스트를 그룹화
@@ -162,10 +156,14 @@ export async function generatePostList(): Promise<{
 }
 
 export const getPostList = async (): Promise<{ posts: PostData[]; series: SeriesSummary[] }> => {
+  if (process.env.NODE_ENV === 'development') {
+    return generatePostList({ includeDrafts: true });
+  }
+
   const cached = await readJsonPublic<{ posts: PostData[]; series: SeriesSummary[] }>(
     'postList.json',
   );
-  if (cached) return cached;
+  if (cached?.series && !cached.posts.some(post => post.meta.draft)) return cached;
 
   return generatePostList();
 };
@@ -177,13 +175,7 @@ export const getPostData = async (
   body: string[];
   originalFileName: string;
 }> => {
-  let cachedData = await readJsonPublic<{ posts: PostData[]; series: SeriesSummary[] }>(
-    'postList.json',
-  );
-  if (!cachedData || !cachedData.series) {
-    cachedData = await generatePostList();
-  }
-  const { posts } = cachedData;
+  const { posts } = await getPostList();
 
   const targetPost = posts.find(p => p.slug === slug);
 

@@ -5,7 +5,7 @@ import generateImageInfo from './generate-image-info';
 
 async function main() {
   await Promise.all([
-    generatePostAndDiaryList,
+    generatePostAndDiaryList(process.argv.includes('--development')),
     generateProjectList,
     copyOnlyImages,
     generateImageInfo,

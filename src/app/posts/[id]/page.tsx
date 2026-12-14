@@ -14,6 +14,7 @@ import PostNav from '@/components/PostsPage/PostNav';
 import cn from '@yeahx4/cn';
 
 export const dynamic = 'force-static';
+export const dynamicParams = false;
 
 export async function generateStaticParams() {
   const { posts } = await getPostList();

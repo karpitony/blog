@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "prebuild-scripts": "tsx scripts/index.ts",
-    "dev": "npm run prebuild-scripts && next dev",
+    "dev": "npm run prebuild-scripts -- --development && next dev",
     "build": "npm run prebuild-scripts && next build",
     "start": "next start",
     "lint": "next lint",
