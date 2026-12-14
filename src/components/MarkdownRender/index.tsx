@@ -1,4 +1,3 @@
-import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
@@ -12,7 +11,11 @@ import { nightOwl } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { TbExternalLink } from 'react-icons/tb';
 import MarkdownImage from './MarkdownImage';
 import LinkPreviewCard from './LinkPreviewCard';
-import { preprocessMarkdownForOg, detectBareUrlInParagraph } from '@/libs/ogLinkPreview';
+import {
+  getBarePreviewUrl,
+  getLinkPreviewMarker,
+  preprocessMarkdownForOg,
+} from '@/libs/ogLinkPreview';
 
 interface MarkdownRenderProps {
   markdownText: string;
@@ -88,36 +91,25 @@ export default function MarkdownRender({
               {...props}
             />
           ),
-          // 인라인 <!-- og -->URL 처리: data-link-preview span을 카드로 변환
-          span({ ...props }) {
-            const previewUrl = (props as Record<string, unknown>)['data-link-preview'];
-            if (previewUrl && typeof previewUrl === 'string') {
-              return <LinkPreviewCard url={previewUrl} />;
-            }
-            return <span {...props} />;
+          span({ node, ...props }) {
+            const url = getLinkPreviewMarker(node);
+            return url ? <LinkPreviewCard url={url} /> : <span {...props} />;
           },
-          // p 내부의 link-preview 마커 또는 독립형 베어 URL → 카드로 교체
-          p({ children, ...props }) {
-            // data-link-preview 마커가 있으면 p 자체를 카드로 교체
-            const childArray = React.Children.toArray(children);
-            for (const child of childArray) {
-              if (React.isValidElement(child)) {
-                const el = child as React.ReactElement<Record<string, unknown>>;
-                const previewUrl = el.props?.['data-link-preview'];
-                if (previewUrl && typeof previewUrl === 'string') {
-                  return <LinkPreviewCard url={previewUrl} />;
-                }
-              }
+          p({ node, children, ...props }) {
+            for (const child of node?.children ?? []) {
+              if (child.type !== 'element' || child.tagName !== 'span') continue;
+              const url = getLinkPreviewMarker(child);
+              if (url) return <LinkPreviewCard url={url} />;
             }
-            // 베어 URL 자동 감지 → 링크 유지 + 아래에 카드 추가
-            const { shouldRenderCard, href } = detectBareUrlInParagraph(children);
-            if (shouldRenderCard && href) {
+
+            const url = getBarePreviewUrl(node);
+            if (url) {
               return (
                 <>
                   <p {...props} className={cn(props.className, 'mb-0! pb-0!')}>
                     {children}
                   </p>
-                  <LinkPreviewCard url={href} />
+                  <LinkPreviewCard url={url} />
                 </>
               );
             }

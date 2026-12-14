@@ -1,4 +1,4 @@
-import React from 'react';
+import type { Element } from 'hast';
 
 /**
  * 마크다운 전처리: <!-- og --> / <!-- og-only --> / <!-- no-og --> 코멘트를 처리
@@ -30,71 +30,28 @@ export function preprocessMarkdownForOg(text: string): string {
   return text;
 }
 
-/**
- * p 태그의 children을 분석하여 베어 URL 자동 감지 여부를 판단
- * - p 태그에 단일 외부 링크만 있고 href === text인 경우 → 카드 렌더링
- * - data-og-control="no-og" 마커가 있으면 → 카드 렌더링 제외
- */
-export function detectBareUrlInParagraph(children: React.ReactNode): {
-  shouldRenderCard: boolean;
-  href: string | null;
-} {
-  const childArray = React.Children.toArray(children);
+export function getLinkPreviewMarker(node: Element | undefined): string | undefined {
+  const url = node?.properties.dataLinkPreview;
+  return typeof url === 'string' ? url : undefined;
+}
 
-  let hasNoOgMarker = false;
-  let linkHref: string | null = null;
-  let linkChildText: string | null = null;
-  let hasOtherContent = false;
+export function getBarePreviewUrl(node: Element | undefined): string | undefined {
+  const children = node?.children.filter(child => {
+    if (child.type === 'text') return Boolean(child.value.trim());
+    return child.type === 'element' && child.tagName !== 'br';
+  });
 
-  for (const child of childArray) {
-    if (!React.isValidElement(child)) {
-      if (typeof child === 'string' && child.trim()) {
-        hasOtherContent = true;
-      }
-      continue;
-    }
-
-    const el = child as React.ReactElement<Record<string, unknown>>;
-
-    // no-og 마커 감지
-    if (el.props?.['data-og-control'] === 'no-og') {
-      hasNoOgMarker = true;
-      continue;
-    }
-
-    // link-preview 마커는 무시 (span 컴포넌트에서 별도 처리)
-    if (el.props?.['data-link-preview']) {
-      continue;
-    }
-
-    // br 무시
-    if (el.type === 'br') {
-      continue;
-    }
-
-    // 링크 감지 (커스텀 components.a 사용 시 el.type이 함수이므로 props로 감지)
-    if (el.props?.href && typeof el.props.href === 'string') {
-      if (linkHref) {
-        hasOtherContent = true;
-        continue;
-      }
-      linkHref = el.props.href as string;
-      const linkChildren = React.Children.toArray(el.props.children as React.ReactNode);
-      const firstText = linkChildren.find((c): c is string => typeof c === 'string');
-      if (firstText) {
-        linkChildText = firstText;
-      }
-      continue;
-    }
-
-    hasOtherContent = true;
+  if (children?.length !== 1) return;
+  const [link] = children;
+  if (link.type !== 'element' || link.tagName !== 'a') return;
+  const { href } = link.properties;
+  const [label] = link.children;
+  if (
+    typeof href === 'string' &&
+    /^https?:\/\//i.test(href) &&
+    label?.type === 'text' &&
+    label.value === href
+  ) {
+    return href;
   }
-
-  if (!linkHref || hasOtherContent || hasNoOgMarker) {
-    return { shouldRenderCard: false, href: null };
-  }
-
-  // 베어 URL: href === link text
-  const isBareUrl = linkChildText === linkHref && linkHref.startsWith('http');
-  return { shouldRenderCard: isBareUrl, href: isBareUrl ? linkHref : null };
 }

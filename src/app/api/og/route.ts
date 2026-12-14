@@ -1,4 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { collectPreviewUrls } from '@/content/preview-urls';
+import { fetchPreviewHtml } from '@/libs/fetchPreviewHtml';
+import { parsePreviewUrl } from '@/libs/ogPreviewUrl';
+import previewUrls from '@/public/og-urls.json';
+
+export const runtime = 'nodejs';
+
+const publishedUrls = new Set(previewUrls);
 
 interface OgData {
   title: string;
@@ -29,48 +37,26 @@ function extractTitle(html: string): string {
   return match?.[1]?.trim() || '';
 }
 
-function resolveUrl(base: string, relative: string): string {
-  if (!relative) return '';
-  if (relative.startsWith('http')) return relative;
-  try {
-    return new URL(relative, base).href;
-  } catch {
-    return '';
-  }
+function resolveUrl(base: URL, relative: string): string {
+  return relative ? (parsePreviewUrl(relative, base)?.href ?? '') : '';
 }
 
 export async function GET(request: NextRequest) {
-  const url = request.nextUrl.searchParams.get('url');
+  const value = request.nextUrl.searchParams.get('url');
+  const url = value && parsePreviewUrl(value);
 
   if (!url) {
-    return NextResponse.json({ error: 'url parameter is required' }, { status: 400 });
-  }
-
-  try {
-    new URL(url);
-  } catch {
     return NextResponse.json({ error: 'Invalid URL' }, { status: 400 });
   }
 
+  const allowedUrls =
+    process.env.NODE_ENV === 'development' ? await collectPreviewUrls(true) : publishedUrls;
+  if (!allowedUrls.has(url.href)) {
+    return NextResponse.json({ error: 'Preview is unavailable' }, { status: 404 });
+  }
+
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Yuniversebot/1.0; +https://yunseok.vercel.app)',
-        Accept: 'text/html',
-      },
-    });
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      return NextResponse.json({ error: 'Failed to fetch URL' }, { status: 502 });
-    }
-
-    const html = await response.text();
-    const origin = new URL(url).origin;
+    const html = await fetchPreviewHtml(url);
 
     const ogImage = extractMetaContent(html, 'og:image');
     const favicon =
@@ -87,8 +73,8 @@ export async function GET(request: NextRequest) {
         extractMetaContent(html, 'twitter:description') ||
         extractMetaContent(html, 'description'),
       image: resolveUrl(url, ogImage),
-      favicon: resolveUrl(origin, favicon),
-      siteName: extractMetaContent(html, 'og:site_name') || new URL(url).hostname,
+      favicon: resolveUrl(url, favicon),
+      siteName: extractMetaContent(html, 'og:site_name') || url.hostname,
     };
 
     return NextResponse.json(data, {
@@ -96,21 +82,10 @@ export async function GET(request: NextRequest) {
         'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
       },
     });
-  } catch (err) {
-    console.error('OG fetch error:', err);
+  } catch {
     return NextResponse.json(
-      {
-        title: '',
-        description: '',
-        image: '',
-        favicon: '',
-        siteName: new URL(url).hostname,
-      } satisfies OgData,
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=36000',
-        },
-      },
+      { error: 'Preview is unavailable' },
+      { status: 502, headers: { 'Cache-Control': 'public, s-maxage=300' } },
     );
   }
 }

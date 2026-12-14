@@ -168,21 +168,21 @@ export const getPostList = async (): Promise<{ posts: PostData[]; series: Series
   return generatePostList();
 };
 
-export const getPostData = async (
-  slug: string,
-): Promise<{
-  meta: PostMeta;
-  body: string[];
-  originalFileName: string;
-}> => {
+export async function getPostData(slug: string) {
   const { posts } = await getPostList();
-
-  const targetPost = posts.find(p => p.slug === slug);
-
-  if (!targetPost) {
+  const post = posts.find(post => post.slug === slug);
+  if (!post) {
     throw new Error(`해당 slug를 찾을 수 없습니다: ${slug}`);
   }
 
+  return readPostData(post);
+}
+
+export async function readPostData(targetPost: PostData): Promise<{
+  meta: PostMeta;
+  body: string[];
+  originalFileName: string;
+}> {
   const fullPath = path.join(
     postsDirectory,
     targetPost.meta.series,
@@ -195,7 +195,11 @@ export const getPostData = async (
       fullPath,
       PostFrontmatterSchema,
       (frontmatter, body, _filePath) => {
-        frontmatter.cover = transformCoverPath(frontmatter.cover, targetPost.meta.series, slug);
+        frontmatter.cover = transformCoverPath(
+          frontmatter.cover,
+          targetPost.meta.series,
+          targetPost.slug,
+        );
 
         return {
           meta: frontmatter as PostMeta,
@@ -208,7 +212,7 @@ export const getPostData = async (
     console.error(`파일을 읽는 중 오류 발생: ${fullPath}`, err);
     throw new Error('포스트 파일을 읽을 수 없습니다.');
   }
-};
+}
 
 // --- Series Context ---
 
